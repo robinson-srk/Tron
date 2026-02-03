@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import random
 import time
 from distutils.util import strtobool
 
@@ -10,7 +9,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch.distributions.categorical import Categorical
 from torch.utils.tensorboard import SummaryWriter
 
 try:
@@ -18,34 +16,19 @@ try:
 except ImportError:  # pragma: no cover
     import gym  # type: ignore
 
-import supersuit as ss
-from pettingzoo.utils.conversions import aec_to_parallel
-
-from tron_zoo.envs.tron_cycles_v0.config import TronConfig
-from tron_zoo.envs.tron_cycles_v0.env import TronCyclesEnv
+from tron_zoo.rl.args import add_env_args, add_experiment_args
+from tron_zoo.rl.checkpointing import save_checkpoint
+from tron_zoo.rl.env_config import from_args as env_config_from_args
+from tron_zoo.rl.envs import build_vec_env
+from tron_zoo.rl.models import ActorCritic
+from tron_zoo.rl.utils import build_run_name, set_seed
 
 
 def parse_args() -> argparse.Namespace:
     # fmt: off
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exp-name", type=str, default=os.path.basename(__file__).rstrip(".py"),
-                        help="the name of this experiment")
-    parser.add_argument("--seed", type=int, default=1, help="seed of the experiment")
-    parser.add_argument("--torch-deterministic", type=lambda x: bool(strtobool(x)), default=True, nargs="?",
-                        const=True, help="if toggled, torch.backends.cudnn.deterministic=True")
-    parser.add_argument("--cuda", type=lambda x: bool(strtobool(x)), default=True, nargs="?",
-                        const=True, help="if toggled, cuda will be enabled by default")
-    parser.add_argument("--capture-video", type=lambda x: bool(strtobool(x)), default=False, nargs="?",
-                        const=True, help="whether to capture videos of the agent performances")
-
-    # Environment settings
-    parser.add_argument("--width", type=int, default=15, help="grid width")
-    parser.add_argument("--height", type=int, default=15, help="grid height")
-    parser.add_argument("--num-agents", type=int, default=2, help="number of agents per env")
-    parser.add_argument("--max-steps", type=int, default=200, help="max steps per episode")
-    parser.add_argument("--frame-stack", type=int, default=1, help="number of frames to stack")
-    parser.add_argument("--ego-obs", type=lambda x: bool(strtobool(x)), default=False, nargs="?",
-                        const=True, help="use ego-centric observations and disable agent indicators")
+    add_experiment_args(parser, os.path.basename(__file__).rstrip(".py"))
+    add_env_args(parser)
 
     # Algorithm specific arguments
     parser.add_argument("--total-timesteps", type=int, default=2_000_000,
@@ -89,124 +72,9 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def layer_init(layer: nn.Module, std: float = np.sqrt(2), bias_const: float = 0.0) -> nn.Module:
-    torch.nn.init.orthogonal_(layer.weight, std)
-    torch.nn.init.constant_(layer.bias, bias_const)
-    return layer
-
-
-def _infer_obs_scale(space: gym.spaces.Space) -> torch.Tensor | None:
-    if not isinstance(space, gym.spaces.Box):
-        return None
-    high = np.asarray(space.high)
-    if high.ndim == 0:
-        return torch.tensor(float(high), dtype=torch.float32)
-    if high.ndim >= 3:
-        channel_high = high.reshape(-1, high.shape[-1]).max(axis=0)
-        return torch.tensor(channel_high, dtype=torch.float32)
-    return torch.tensor(float(high.max()), dtype=torch.float32)
-
-
-class Agent(nn.Module):
-    def __init__(self, envs) -> None:
-        super().__init__()
-        obs_shape = envs.single_observation_space.shape
-        in_channels = obs_shape[2]
-        obs_scale = _infer_obs_scale(envs.single_observation_space)
-        if obs_scale is not None:
-            self.register_buffer("obs_scale", obs_scale)
-        else:
-            self.obs_scale = None
-        self.network = nn.Sequential(
-            layer_init(nn.Conv2d(in_channels, 32, 3, stride=1)),
-            nn.ReLU(),
-            layer_init(nn.Conv2d(32, 64, 3, stride=2)),
-            nn.ReLU(),
-            layer_init(nn.Conv2d(64, 64, 3, stride=1)),
-            nn.ReLU(),
-            nn.Flatten(),
-        )
-        with torch.no_grad():
-            dummy = torch.zeros(1, obs_shape[0], obs_shape[1], obs_shape[2])
-            n_flat = self.network(dummy.permute(0, 3, 1, 2)).shape[1]
-        self.fc = nn.Sequential(
-            layer_init(nn.Linear(n_flat, 512)),
-            nn.ReLU(),
-        )
-        self.actor = layer_init(nn.Linear(512, envs.single_action_space.n), std=0.01)
-        self.critic = layer_init(nn.Linear(512, 1), std=1)
-
-    def _encode(self, x: torch.Tensor) -> torch.Tensor:
-        x = x.float()
-        if self.obs_scale is not None:
-            scale = self.obs_scale
-            if scale.numel() == 1:
-                x = x / scale
-            else:
-                x = x / scale.view(1, 1, 1, -1)
-        x = self.network(x.permute((0, 3, 1, 2)))
-        return self.fc(x)
-
-    def get_value(self, x: torch.Tensor) -> torch.Tensor:
-        return self.critic(self._encode(x))
-
-    def get_action_and_value(self, x: torch.Tensor, action: torch.Tensor | None = None):
-        hidden = self._encode(x)
-        logits = self.actor(hidden)
-        probs = Categorical(logits=logits)
-        if action is None:
-            action = probs.sample()
-        return action, probs.log_prob(action), probs.entropy(), self.critic(hidden)
-
-
-def build_env(args: argparse.Namespace):
-    render_mode = "rgb_array" if args.capture_video else None
-    config = TronConfig(
-        width=args.width,
-        height=args.height,
-        num_agents=args.num_agents,
-        max_steps=args.max_steps,
-        seed=None,
-        render_mode=render_mode,
-        ego_centric_obs=args.ego_obs,
-    )
-    aec_env = TronCyclesEnv(config)
-    parallel_env = aec_to_parallel(aec_env)
-
-    if args.frame_stack > 1:
-        parallel_env = ss.frame_stack_v1(parallel_env, args.frame_stack)
-    if not args.ego_obs:
-        parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
-    vec_env = ss.pettingzoo_env_to_vec_env_v1(parallel_env)
-    base_envs = args.num_envs // args.num_agents
-    vec_envs = ss.concat_vec_envs_v1(vec_env, base_envs, num_cpus=0, base_class="gymnasium")
-    vec_envs.single_observation_space = vec_envs.observation_space
-    vec_envs.single_action_space = vec_envs.action_space
-    vec_envs.is_vector_env = True
-    if args.capture_video:
-        vec_envs = gym.wrappers.vector.RecordVideo(vec_envs, "videos")
-    return vec_envs
-
-
-def _save_checkpoint(path: str, agent: nn.Module, optimizer: optim.Optimizer, args: argparse.Namespace,
-                     config: dict[str, object], global_step: int, run_name: str) -> None:
-    payload = {
-        "agent_state_dict": agent.state_dict(),
-        "optimizer_state_dict": optimizer.state_dict(),
-        "args": vars(args),
-        "config": config,
-        "global_step": global_step,
-        "run_name": run_name,
-        "timestamp": time.time(),
-    }
-    tmp_path = f"{path}.tmp"
-    torch.save(payload, tmp_path)
-    os.replace(tmp_path, path)
-
-
 def main() -> None:
     args = parse_args()
-    run_name = f"tron_cycles_v0__{args.exp_name}__{args.seed}__{int(time.time())}"
+    run_name = build_run_name("tron_cycles_v0", args.exp_name, args.seed)
     checkpoint_dir = args.checkpoint_dir or os.path.join("runs", run_name, "checkpoints")
     if args.save_interval > 0:
         os.makedirs(checkpoint_dir, exist_ok=True)
@@ -216,30 +84,22 @@ def main() -> None:
         "|param|value|\n|-|-|\n%s" % ("\n".join([f"|{key}|{value}|" for key, value in vars(args).items()])),
     )
 
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    torch.backends.cudnn.deterministic = args.torch_deterministic
+    set_seed(args.seed, args.torch_deterministic)
 
     device = torch.device("cuda" if torch.cuda.is_available() and args.cuda else "cpu")
 
-    config_payload = {
-        "width": args.width,
-        "height": args.height,
-        "num_agents": args.num_agents,
-        "max_steps": args.max_steps,
-        "seed": None,
-        "render_mode": "rgb_array" if args.capture_video else None,
-        "ego_centric_obs": args.ego_obs,
-        "fps": TronConfig.fps,
-        "cell_size": TronConfig.cell_size,
-        "frame_stack": args.frame_stack,
-    }
-
-    envs = build_env(args)
+    env_config = env_config_from_args(args, "rgb_array" if args.capture_video else None)
+    config_payload = env_config.to_payload()
+    envs = build_vec_env(
+        env_config.to_tron_config(),
+        env_config.frame_stack,
+        args.num_envs,
+        args.num_agents,
+        args.capture_video,
+    )
     assert isinstance(envs.single_action_space, gym.spaces.Discrete), "only discrete action space is supported"
 
-    agent = Agent(envs).to(device)
+    agent = ActorCritic(envs.single_observation_space, envs.single_action_space).to(device)
     optimizer = optim.Adam(agent.parameters(), lr=args.learning_rate, eps=1e-5)
 
     obs = torch.zeros((args.num_steps, args.num_envs) + envs.single_observation_space.shape).to(device)
@@ -383,13 +243,13 @@ def main() -> None:
         if args.save_interval > 0 and update % args.save_interval == 0:
             step_path = os.path.join(checkpoint_dir, f"ckpt_{global_step}.pt")
             latest_path = os.path.join(checkpoint_dir, "latest.pt")
-            _save_checkpoint(step_path, agent, optimizer, args, config_payload, global_step, run_name)
-            _save_checkpoint(latest_path, agent, optimizer, args, config_payload, global_step, run_name)
+            save_checkpoint(step_path, agent, optimizer, args, config_payload, global_step, run_name)
+            save_checkpoint(latest_path, agent, optimizer, args, config_payload, global_step, run_name)
 
     envs.close()
     if args.save_interval > 0:
         final_path = os.path.join(checkpoint_dir, "final.pt")
-        _save_checkpoint(final_path, agent, optimizer, args, config_payload, global_step, run_name)
+        save_checkpoint(final_path, agent, optimizer, args, config_payload, global_step, run_name)
     writer.close()
 
 

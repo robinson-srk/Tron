@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from tron_zoo.envs.tron_cycles_v0.config import TronConfig
+
+
+@dataclass(frozen=True)
+class EnvConfig:
+    width: int
+    height: int
+    num_agents: int
+    max_steps: int
+    frame_stack: int
+    ego_centric_obs: bool
+    seed: int | None
+    render_mode: str | None
+    fps: int
+    cell_size: int
+
+    def to_tron_config(self) -> TronConfig:
+        return TronConfig(
+            width=self.width,
+            height=self.height,
+            num_agents=self.num_agents,
+            max_steps=self.max_steps,
+            seed=self.seed,
+            render_mode=self.render_mode,
+            fps=self.fps,
+            cell_size=self.cell_size,
+            ego_centric_obs=self.ego_centric_obs,
+        )
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "num_agents": self.num_agents,
+            "max_steps": self.max_steps,
+            "seed": self.seed,
+            "render_mode": self.render_mode,
+            "ego_centric_obs": self.ego_centric_obs,
+            "fps": self.fps,
+            "cell_size": self.cell_size,
+            "frame_stack": self.frame_stack,
+        }
+
+
+def from_args(args: Any, render_mode: str | None) -> EnvConfig:
+    return EnvConfig(
+        width=int(args.width),
+        height=int(args.height),
+        num_agents=int(args.num_agents),
+        max_steps=int(args.max_steps),
+        frame_stack=int(args.frame_stack),
+        ego_centric_obs=bool(args.ego_obs),
+        seed=None,
+        render_mode=render_mode,
+        fps=int(TronConfig.fps),
+        cell_size=int(TronConfig.cell_size),
+    )
+
+
+def from_checkpoint(
+    args: Any,
+    checkpoint_config: Mapping[str, Any],
+    checkpoint_args: Mapping[str, Any],
+    render_mode: str | None,
+    seed_override: int | None,
+) -> EnvConfig:
+    width = _get_value(args.width, checkpoint_config, checkpoint_args, "width", 15)
+    height = _get_value(args.height, checkpoint_config, checkpoint_args, "height", 15)
+    num_agents = _get_value(args.num_agents, checkpoint_config, checkpoint_args, "num_agents", 2)
+    max_steps = _get_value(args.max_steps, checkpoint_config, checkpoint_args, "max_steps", 200)
+    frame_stack = _get_value(args.frame_stack, checkpoint_config, checkpoint_args, "frame_stack", 1)
+    ego_obs = _get_flag(args.ego_obs, checkpoint_config, checkpoint_args, "ego_centric_obs", False)
+
+    seed = seed_override if seed_override is not None else checkpoint_config.get("seed", None)
+    fps = int(checkpoint_config.get("fps", TronConfig.fps))
+    cell_size = int(checkpoint_config.get("cell_size", TronConfig.cell_size))
+
+    return EnvConfig(
+        width=width,
+        height=height,
+        num_agents=num_agents,
+        max_steps=max_steps,
+        frame_stack=frame_stack,
+        ego_centric_obs=ego_obs,
+        seed=seed,
+        render_mode=render_mode,
+        fps=fps,
+        cell_size=cell_size,
+    )
+
+
+def _get_value(
+    override: int | None,
+    config: Mapping[str, Any],
+    args: Mapping[str, Any],
+    key: str,
+    default: int,
+) -> int:
+    if override is not None:
+        return int(override)
+    if key in config:
+        return int(config[key])
+    if key in args:
+        return int(args[key])
+    return int(default)
+
+
+def _get_flag(
+    override: bool | None,
+    config: Mapping[str, Any],
+    args: Mapping[str, Any],
+    key: str,
+    default: bool,
+) -> bool:
+    if override is not None:
+        return bool(override)
+    if key in config:
+        return bool(config[key])
+    if key in args:
+        return bool(args[key])
+    return bool(default)
