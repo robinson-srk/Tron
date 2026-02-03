@@ -44,7 +44,7 @@ def add_env_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--num-agents", type=int, default=2, help="number of agents per env")
     parser.add_argument("--max-steps", type=int, default=200, help="max steps per episode")
     parser.add_argument("--frame-stack", type=int, default=1, help="number of frames to stack")
-    parser.add_argument("--survival-reward", type=float, default=0.001,
+    parser.add_argument("--survival-reward", type=float, default=0.01,
                         help="reward added each step if at least one agent is alive")
     parser.add_argument(
         "--ego-obs",
