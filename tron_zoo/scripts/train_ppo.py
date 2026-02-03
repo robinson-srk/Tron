@@ -144,7 +144,7 @@ def build_env(args: argparse.Namespace):
         height=args.height,
         num_agents=args.num_agents,
         max_steps=args.max_steps,
-        seed=args.seed,
+        seed=None,
         render_mode=render_mode,
     )
     aec_env = TronCyclesEnv(config)
@@ -204,7 +204,7 @@ def main() -> None:
         "height": args.height,
         "num_agents": args.num_agents,
         "max_steps": args.max_steps,
-        "seed": args.seed,
+        "seed": None,
         "render_mode": "rgb_array" if args.capture_video else None,
         "fps": TronConfig.fps,
         "cell_size": TronConfig.cell_size,
@@ -226,7 +226,7 @@ def main() -> None:
 
     global_step = 0
     start_time = time.time()
-    next_obs, _ = envs.reset(seed=args.seed)
+    next_obs, _ = envs.reset()
     next_obs = torch.Tensor(next_obs).to(device)
     next_done = torch.zeros(args.num_envs).to(device)
     episode_returns = np.zeros(args.num_envs, dtype=np.float32)
