@@ -11,7 +11,7 @@ from tron_zoo.rl.args import add_env_override_args
 from tron_zoo.rl.checkpointing import find_latest_checkpoint, load_checkpoint
 from tron_zoo.rl.env_config import from_checkpoint as env_config_from_checkpoint
 from tron_zoo.rl.envs import build_parallel_env
-from tron_zoo.rl.models import ActorCritic
+from tron_zoo.rl.models import ActorCritic, load_actor_critic_state
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,7 +45,7 @@ def _load_agent_and_env(path: str, args: argparse.Namespace, device: torch.devic
     action_space = env.action_space(env.possible_agents[0])
 
     agent = ActorCritic(obs_space, action_space).to(device)
-    agent.load_state_dict(checkpoint.agent_state_dict)
+    load_actor_critic_state(agent, checkpoint.agent_state_dict)
     agent.eval()
     return agent, env, checkpoint.global_step
 

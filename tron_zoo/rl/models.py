@@ -116,3 +116,29 @@ class QNetwork(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.head(self.encoder(x))
+
+
+def load_actor_critic_state(agent: ActorCritic, state_dict: dict[str, torch.Tensor]) -> None:
+    try:
+        agent.load_state_dict(state_dict)
+        return
+    except RuntimeError:
+        migrated = _migrate_actor_critic_state_dict(state_dict)
+        agent.load_state_dict(migrated)
+
+
+def _migrate_actor_critic_state_dict(state_dict: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    if any(key.startswith("encoder.") for key in state_dict):
+        return state_dict
+    migrated: dict[str, torch.Tensor] = {}
+    for key, value in state_dict.items():
+        if key == "obs_scale":
+            new_key = "encoder.obs_scale"
+        elif key.startswith("network."):
+            new_key = "encoder.network." + key[len("network."):]
+        elif key.startswith("fc."):
+            new_key = "encoder.fc." + key[len("fc."):]
+        else:
+            new_key = key
+        migrated[new_key] = value
+    return migrated

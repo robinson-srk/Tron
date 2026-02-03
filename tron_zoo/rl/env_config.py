@@ -14,6 +14,7 @@ class EnvConfig:
     max_steps: int
     frame_stack: int
     ego_centric_obs: bool
+    survival_reward: float
     seed: int | None
     render_mode: str | None
     fps: int
@@ -30,6 +31,7 @@ class EnvConfig:
             fps=self.fps,
             cell_size=self.cell_size,
             ego_centric_obs=self.ego_centric_obs,
+            survival_reward=self.survival_reward,
         )
 
     def to_payload(self) -> dict[str, object]:
@@ -44,6 +46,7 @@ class EnvConfig:
             "fps": self.fps,
             "cell_size": self.cell_size,
             "frame_stack": self.frame_stack,
+            "survival_reward": self.survival_reward,
         }
 
 
@@ -55,6 +58,7 @@ def from_args(args: Any, render_mode: str | None) -> EnvConfig:
         max_steps=int(args.max_steps),
         frame_stack=int(args.frame_stack),
         ego_centric_obs=bool(args.ego_obs),
+        survival_reward=float(args.survival_reward),
         seed=None,
         render_mode=render_mode,
         fps=int(TronConfig.fps),
@@ -75,6 +79,13 @@ def from_checkpoint(
     max_steps = _get_value(args.max_steps, checkpoint_config, checkpoint_args, "max_steps", 200)
     frame_stack = _get_value(args.frame_stack, checkpoint_config, checkpoint_args, "frame_stack", 1)
     ego_obs = _get_flag(args.ego_obs, checkpoint_config, checkpoint_args, "ego_centric_obs", False)
+    survival_reward = _get_float(
+        args.survival_reward,
+        checkpoint_config,
+        checkpoint_args,
+        "survival_reward",
+        0.0,
+    )
 
     seed = seed_override if seed_override is not None else checkpoint_config.get("seed", None)
     fps = int(checkpoint_config.get("fps", TronConfig.fps))
@@ -87,6 +98,7 @@ def from_checkpoint(
         max_steps=max_steps,
         frame_stack=frame_stack,
         ego_centric_obs=ego_obs,
+        survival_reward=survival_reward,
         seed=seed,
         render_mode=render_mode,
         fps=fps,
@@ -124,3 +136,19 @@ def _get_flag(
     if key in args:
         return bool(args[key])
     return bool(default)
+
+
+def _get_float(
+    override: float | None,
+    config: Mapping[str, Any],
+    args: Mapping[str, Any],
+    key: str,
+    default: float,
+) -> float:
+    if override is not None:
+        return float(override)
+    if key in config:
+        return float(config[key])
+    if key in args:
+        return float(args[key])
+    return float(default)

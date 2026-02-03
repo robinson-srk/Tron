@@ -14,6 +14,7 @@ class TronConfig:
     ego_centric_obs: bool = False
     fps: int = 15
     cell_size: int = 24
+    survival_reward: float = 0.0
 
     def __post_init__(self) -> None:
         if self.width < 5 or self.height < 5:

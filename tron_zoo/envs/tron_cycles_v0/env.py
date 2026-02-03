@@ -144,6 +144,11 @@ class TronCyclesEnv(AECEnv):
         self._state = next_state
         self._pending_actions = {}
 
+        if self.config.survival_reward != 0.0:
+            alive_count = sum(1 for agent in next_state.agents if agent.alive)
+            if alive_count > 0:
+                rewards = [reward + self.config.survival_reward for reward in rewards]
+
         for idx, agent_name in enumerate(self.possible_agents):
             self.rewards[agent_name] = rewards[idx]
         self._accumulate_rewards()
