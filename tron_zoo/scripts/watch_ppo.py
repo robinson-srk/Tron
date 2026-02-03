@@ -125,7 +125,8 @@ def _load_agent_and_env(path: str, args: argparse.Namespace, device: torch.devic
     agent = Agent(dummy_env).to(device)
     agent.load_state_dict(checkpoint["agent_state_dict"])
     agent.eval()
-    return agent, env
+    global_step = int(checkpoint.get("global_step", 0))
+    return agent, env, global_step
 
 
 def _select_action(agent: Agent, obs: np.ndarray, device: torch.device, stochastic: bool) -> int:
@@ -151,6 +152,7 @@ def main() -> None:
     last_check = 0.0
     agent = None
     env = None
+    model_step = 0
 
     episode = 0
     while args.episodes == 0 or episode < args.episodes:
@@ -166,9 +168,9 @@ def main() -> None:
             if latest != last_path or mtime != last_mtime:
                 if env is not None:
                     env.close()
-                agent, env = _load_agent_and_env(latest, args, device)
+                agent, env, model_step = _load_agent_and_env(latest, args, device)
                 last_path, last_mtime = latest, mtime
-                print(f"Loaded checkpoint: {latest}")
+                print(f"Loaded checkpoint: {latest} (global_step={model_step})")
 
         if agent is None or env is None:
             time.sleep(args.poll_seconds)
@@ -191,7 +193,7 @@ def main() -> None:
 
         episode += 1
         summary = ", ".join(f"{k}: {v:+.2f}" for k, v in episode_rewards.items())
-        print(f"Episode {episode} finished in {steps} steps | {summary}")
+        print(f"Episode {episode} finished in {steps} steps | {summary} | model_step={model_step}")
 
 
 if __name__ == "__main__":
