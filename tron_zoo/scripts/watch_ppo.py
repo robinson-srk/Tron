@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 from torch.distributions.categorical import Categorical
+from distutils.util import strtobool
 
 import supersuit as ss
 from pettingzoo.utils.conversions import aec_to_parallel
@@ -34,6 +35,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-agents", type=int, default=None, help="override num agents from checkpoint")
     parser.add_argument("--max-steps", type=int, default=None, help="override max steps from checkpoint")
     parser.add_argument("--frame-stack", type=int, default=None, help="override frame stack from checkpoint")
+    parser.add_argument("--ego-obs", type=lambda x: bool(strtobool(x)), default=None, nargs="?",
+                        const=True, help="override ego-centric observations")
     return parser.parse_args()
 
 
@@ -78,6 +81,14 @@ def _get_value(override: int | None, config: dict, args: dict, key: str, default
     return default
 
 
+def _get_flag(override: bool | None, config: dict, args: dict, key: str, default: bool) -> bool:
+    if override is not None:
+        return bool(override)
+    if key in config:
+        return bool(config[key])
+    if key in args:
+        return bool(args[key])
+    return default
 
 
 def _build_env(cfg: TronConfig, frame_stack: int) -> object:
@@ -85,7 +96,8 @@ def _build_env(cfg: TronConfig, frame_stack: int) -> object:
     parallel_env = aec_to_parallel(aec_env)
     if frame_stack > 1:
         parallel_env = ss.frame_stack_v1(parallel_env, frame_stack)
-    parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
+    if not cfg.ego_centric_obs:
+        parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
     return parallel_env
 
 
@@ -99,6 +111,7 @@ def _load_agent_and_env(path: str, args: argparse.Namespace, device: torch.devic
     num_agents = _get_value(args.num_agents, config, saved_args, "num_agents", 2)
     max_steps = _get_value(args.max_steps, config, saved_args, "max_steps", 200)
     frame_stack = _get_value(args.frame_stack, config, saved_args, "frame_stack", 1)
+    ego_obs = _get_flag(args.ego_obs, config, saved_args, "ego_centric_obs", False)
 
     render_mode = None if args.render == "none" else "human"
     seed = args.seed if args.seed is not None else config.get("seed", None)
@@ -114,6 +127,7 @@ def _load_agent_and_env(path: str, args: argparse.Namespace, device: torch.devic
         render_mode=render_mode,
         fps=fps,
         cell_size=cell_size,
+        ego_centric_obs=ego_obs,
     )
 
     env = _build_env(cfg, frame_stack)

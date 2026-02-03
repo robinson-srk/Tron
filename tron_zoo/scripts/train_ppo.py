@@ -44,6 +44,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-agents", type=int, default=2, help="number of agents per env")
     parser.add_argument("--max-steps", type=int, default=200, help="max steps per episode")
     parser.add_argument("--frame-stack", type=int, default=1, help="number of frames to stack")
+    parser.add_argument("--ego-obs", type=lambda x: bool(strtobool(x)), default=False, nargs="?",
+                        const=True, help="use ego-centric observations and disable agent indicators")
 
     # Algorithm specific arguments
     parser.add_argument("--total-timesteps", type=int, default=2_000_000,
@@ -93,11 +95,28 @@ def layer_init(layer: nn.Module, std: float = np.sqrt(2), bias_const: float = 0.
     return layer
 
 
+def _infer_obs_scale(space: gym.spaces.Space) -> torch.Tensor | None:
+    if not isinstance(space, gym.spaces.Box):
+        return None
+    high = np.asarray(space.high)
+    if high.ndim == 0:
+        return torch.tensor(float(high), dtype=torch.float32)
+    if high.ndim >= 3:
+        channel_high = high.reshape(-1, high.shape[-1]).max(axis=0)
+        return torch.tensor(channel_high, dtype=torch.float32)
+    return torch.tensor(float(high.max()), dtype=torch.float32)
+
+
 class Agent(nn.Module):
     def __init__(self, envs) -> None:
         super().__init__()
         obs_shape = envs.single_observation_space.shape
         in_channels = obs_shape[2]
+        obs_scale = _infer_obs_scale(envs.single_observation_space)
+        if obs_scale is not None:
+            self.register_buffer("obs_scale", obs_scale)
+        else:
+            self.obs_scale = None
         self.network = nn.Sequential(
             layer_init(nn.Conv2d(in_channels, 32, 3, stride=1)),
             nn.ReLU(),
@@ -118,10 +137,13 @@ class Agent(nn.Module):
         self.critic = layer_init(nn.Linear(512, 1), std=1)
 
     def _encode(self, x: torch.Tensor) -> torch.Tensor:
-        if x.dtype == torch.uint8:
-            x = x.float() / 255.0
-        else:
-            x = x.float()
+        x = x.float()
+        if self.obs_scale is not None:
+            scale = self.obs_scale
+            if scale.numel() == 1:
+                x = x / scale
+            else:
+                x = x / scale.view(1, 1, 1, -1)
         x = self.network(x.permute((0, 3, 1, 2)))
         return self.fc(x)
 
@@ -146,13 +168,15 @@ def build_env(args: argparse.Namespace):
         max_steps=args.max_steps,
         seed=None,
         render_mode=render_mode,
+        ego_centric_obs=args.ego_obs,
     )
     aec_env = TronCyclesEnv(config)
     parallel_env = aec_to_parallel(aec_env)
 
     if args.frame_stack > 1:
         parallel_env = ss.frame_stack_v1(parallel_env, args.frame_stack)
-    parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
+    if not args.ego_obs:
+        parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
     vec_env = ss.pettingzoo_env_to_vec_env_v1(parallel_env)
     base_envs = args.num_envs // args.num_agents
     vec_envs = ss.concat_vec_envs_v1(vec_env, base_envs, num_cpus=0, base_class="gymnasium")
@@ -206,6 +230,7 @@ def main() -> None:
         "max_steps": args.max_steps,
         "seed": None,
         "render_mode": "rgb_array" if args.capture_video else None,
+        "ego_centric_obs": args.ego_obs,
         "fps": TronConfig.fps,
         "cell_size": TronConfig.cell_size,
         "frame_stack": args.frame_stack,
