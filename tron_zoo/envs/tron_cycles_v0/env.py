@@ -22,12 +22,13 @@ class TronCyclesEnv(AECEnv):
     metadata = {
         "render_modes": ["human", "rgb_array"],
         "name": "tron_cycles_v0",
-        "is_parallelizable": False,
+        "is_parallelizable": True,
     }
 
     def __init__(self, config: TronConfig | None = None) -> None:
         super().__init__()
         self.config = config or TronConfig()
+        self.render_mode = self.config.render_mode
         self.possible_agents = [f"player_{i}" for i in range(self.config.num_agents)]
         self.agents = []
         self._agent_selector = agent_selector(self.possible_agents)
@@ -67,6 +68,7 @@ class TronCyclesEnv(AECEnv):
         self.agent_selection = self._agent_selector.next()
         self._pending_actions = {}
         self.rewards = {agent: 0.0 for agent in self.agents}
+        self._cumulative_rewards = {agent: 0.0 for agent in self.agents}
         self.terminations = {agent: False for agent in self.agents}
         self.truncations = {agent: False for agent in self.agents}
         self.infos = {agent: {} for agent in self.agents}
@@ -87,6 +89,7 @@ class TronCyclesEnv(AECEnv):
             self._was_dead_step(action)
             return
 
+        self._clear_rewards()
         if action is None:
             raise ValueError("Action cannot be None for a live agent.")
         try:
@@ -138,6 +141,7 @@ class TronCyclesEnv(AECEnv):
 
         for idx, agent_name in enumerate(self.possible_agents):
             self.rewards[agent_name] = rewards[idx]
+        self._accumulate_rewards()
 
         if done:
             trunc = next_state.step_count >= next_state.max_steps
