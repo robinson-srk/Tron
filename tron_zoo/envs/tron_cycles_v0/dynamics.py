@@ -57,8 +57,8 @@ def _targets_for_actions(
             new_dirs.append(agent.direction)
             targets.append(agent.position)
             continue
-        action = actions.get(idx, Action.KEEP)
-        direction = agent.direction.apply(action)
+        action = actions.get(idx)
+        direction = agent.direction if action is None else agent.direction.apply(action)
         dx, dy = direction.delta
         x, y = agent.position
         new_dirs.append(direction)

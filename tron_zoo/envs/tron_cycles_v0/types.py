@@ -4,12 +4,6 @@ from dataclasses import dataclass
 from enum import Enum
 
 
-class Action(Enum):
-    KEEP = 0
-    TURN_LEFT = 1
-    TURN_RIGHT = 2
-
-
 class Direction(Enum):
     UP = (0, -1)
     RIGHT = (1, 0)
@@ -28,12 +22,46 @@ class Direction(Enum):
         order = [Direction.UP, Direction.RIGHT, Direction.DOWN, Direction.LEFT]
         return order[(order.index(self) + 1) % 4]
 
-    def apply(self, action: Action) -> "Direction":
-        if action == Action.TURN_LEFT:
-            return self.turn_left()
-        if action == Action.TURN_RIGHT:
-            return self.turn_right()
-        return self
+    def is_opposite(self, other: "Direction") -> bool:
+        dx, dy = self.delta
+        ox, oy = other.delta
+        return dx == -ox and dy == -oy
+
+    def apply(self, action: "Action") -> "Direction":
+        desired = action.to_direction()
+        if self.is_opposite(desired):
+            return self
+        return desired
+
+
+class Action(Enum):
+    UP = 0
+    RIGHT = 1
+    DOWN = 2
+    LEFT = 3
+
+    def to_direction(self) -> Direction:
+        if self == Action.UP:
+            return Direction.UP
+        if self == Action.RIGHT:
+            return Direction.RIGHT
+        if self == Action.DOWN:
+            return Direction.DOWN
+        if self == Action.LEFT:
+            return Direction.LEFT
+        raise ValueError(f"Unknown action: {self}")
+
+    @classmethod
+    def from_direction(cls, direction: Direction) -> "Action":
+        if direction == Direction.UP:
+            return cls.UP
+        if direction == Direction.RIGHT:
+            return cls.RIGHT
+        if direction == Direction.DOWN:
+            return cls.DOWN
+        if direction == Direction.LEFT:
+            return cls.LEFT
+        raise ValueError(f"Unknown direction: {direction}")
 
 
 @dataclass

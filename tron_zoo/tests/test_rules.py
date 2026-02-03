@@ -40,7 +40,7 @@ def test_wall_collision_kills_agent_only() -> None:
     ]
     state = make_state(7, 7, agents)
     next_state, _, done = step_world(
-        state, {0: Action.KEEP, 1: Action.KEEP, 2: Action.KEEP}
+        state, {0: Action.LEFT, 1: Action.RIGHT, 2: Action.DOWN}
     )
 
     assert next_state.agents[0].alive is False
@@ -58,7 +58,7 @@ def test_trail_collision_kills_agent() -> None:
     # Place a trail in front of agent 0.
     trails = [(3, 2, 1)]
     state = make_state(7, 7, agents, trails=trails)
-    next_state, _, done = step_world(state, {0: Action.KEEP, 1: Action.KEEP, 2: Action.KEEP})
+    next_state, _, done = step_world(state, {0: Action.RIGHT, 1: Action.UP, 2: Action.UP})
 
     assert next_state.agents[0].alive is False
     assert next_state.agents[1].alive is True
@@ -72,7 +72,7 @@ def test_head_on_collision_kills_both() -> None:
         AgentState((4, 2), Direction.LEFT, True),
     ]
     state = make_state(7, 7, agents)
-    next_state, _, done = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, done = step_world(state, {0: Action.RIGHT, 1: Action.LEFT})
 
     assert next_state.agents[0].alive is False
     assert next_state.agents[1].alive is False
@@ -85,7 +85,7 @@ def test_swap_collision_kills_both() -> None:
         AgentState((3, 2), Direction.LEFT, True),
     ]
     state = make_state(7, 7, agents)
-    next_state, _, done = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, done = step_world(state, {0: Action.RIGHT, 1: Action.LEFT})
 
     assert next_state.agents[0].alive is False
     assert next_state.agents[1].alive is False
@@ -98,7 +98,7 @@ def test_trail_is_left_on_move() -> None:
         AgentState((4, 4), Direction.UP, True),
     ]
     state = make_state(7, 7, agents)
-    next_state, _, _ = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, _ = step_world(state, {0: Action.RIGHT, 1: Action.UP})
 
     assert next_state.grid[2, 2] == 1
     assert next_state.grid[4, 4] == 2
@@ -113,7 +113,7 @@ def test_dead_agent_does_not_move_or_leave_trail() -> None:
         AgentState((4, 4), Direction.UP, True),
     ]
     state = make_state(7, 7, agents)
-    next_state, _, _ = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, _ = step_world(state, {0: Action.RIGHT, 1: Action.UP})
 
     assert next_state.agents[0].position == (2, 2)
     assert next_state.grid[2, 2] == 0
@@ -122,7 +122,7 @@ def test_dead_agent_does_not_move_or_leave_trail() -> None:
 def test_direction_updates_before_movement() -> None:
     agents = [AgentState((2, 2), Direction.UP, True), AgentState((4, 4), Direction.UP, True)]
     state = make_state(7, 7, agents)
-    next_state, _, _ = step_world(state, {0: Action.TURN_RIGHT, 1: Action.KEEP})
+    next_state, _, _ = step_world(state, {0: Action.RIGHT, 1: Action.UP})
 
     assert next_state.agents[0].direction == Direction.RIGHT
     assert next_state.agents[0].position == (3, 2)
@@ -131,7 +131,7 @@ def test_direction_updates_before_movement() -> None:
 def test_step_counter_increments() -> None:
     agents = [AgentState((2, 2), Direction.RIGHT, True), AgentState((4, 4), Direction.UP, True)]
     state = make_state(7, 7, agents, step_count=5)
-    next_state, _, _ = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, _ = step_world(state, {0: Action.RIGHT, 1: Action.UP})
 
     assert next_state.step_count == 6
 
@@ -139,7 +139,7 @@ def test_step_counter_increments() -> None:
 def test_max_steps_causes_termination() -> None:
     agents = [AgentState((2, 2), Direction.RIGHT, True), AgentState((4, 4), Direction.UP, True)]
     state = make_state(7, 7, agents, max_steps=1, step_count=0)
-    next_state, _, done = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+    next_state, _, done = step_world(state, {0: Action.RIGHT, 1: Action.UP})
 
     assert next_state.step_count == 1
     assert done is True

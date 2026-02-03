@@ -15,7 +15,8 @@ def test_deterministic_reset() -> None:
 def test_episode_terminates() -> None:
     state = initialize_world(7, 7, 2, 10, seed=1)
     for _ in range(12):
-        state, _, done = step_world(state, {0: Action.KEEP, 1: Action.KEEP})
+        actions = {i: Action.from_direction(agent.direction) for i, agent in enumerate(state.agents)}
+        state, _, done = step_world(state, actions)
         if done:
             break
     assert is_terminal(state)

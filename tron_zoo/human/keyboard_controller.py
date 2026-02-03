@@ -12,17 +12,23 @@ from tron_zoo.envs.tron_cycles_v0.types import Action, Direction
 
 @dataclass
 class KeyboardController:
-    keep_key: int = pygame.K_UP
+    up_key: int = pygame.K_UP
+    down_key: int = pygame.K_DOWN
     left_key: int = pygame.K_LEFT
     right_key: int = pygame.K_RIGHT
+    last_action: Action = Action.UP
 
     def poll(self) -> Action:
         keys = pygame.key.get_pressed()
-        if keys[self.left_key]:
-            return Action.TURN_LEFT
-        if keys[self.right_key]:
-            return Action.TURN_RIGHT
-        return Action.KEEP
+        if keys[self.up_key]:
+            self.last_action = Action.UP
+        elif keys[self.down_key]:
+            self.last_action = Action.DOWN
+        elif keys[self.left_key]:
+            self.last_action = Action.LEFT
+        elif keys[self.right_key]:
+            self.last_action = Action.RIGHT
+        return self.last_action
 
 
 @dataclass
@@ -46,11 +52,6 @@ class AbsoluteKeyboardController:
 
     def action_for(self, current_direction: Direction) -> Action:
         desired = self.desired_direction()
-        if desired is None or desired == current_direction:
-            return Action.KEEP
-        if desired == current_direction.turn_left():
-            return Action.TURN_LEFT
-        if desired == current_direction.turn_right():
-            return Action.TURN_RIGHT
-        # Opposite direction is not allowed in Tron rules.
-        return Action.KEEP
+        if desired is None or desired == current_direction or current_direction.is_opposite(desired):
+            return Action.from_direction(current_direction)
+        return Action.from_direction(desired)

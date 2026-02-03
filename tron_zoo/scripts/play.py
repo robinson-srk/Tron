@@ -44,7 +44,7 @@ def main() -> None:
         elif agent == "player_1":
             action = controller_p1.action_for(current_direction).value
         else:
-            action = random.randint(0, 2)
+            action = random.randint(0, 3)
 
         env.step(action)
 

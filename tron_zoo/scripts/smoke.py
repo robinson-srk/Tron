@@ -15,7 +15,7 @@ def main() -> None:
     while steps < config.max_steps:
         if all(env.terminations.values()) or all(env.truncations.values()):
             break
-        action = random.randint(0, 2)
+        action = random.randint(0, 3)
         env.step(action)
         steps += 1
 
