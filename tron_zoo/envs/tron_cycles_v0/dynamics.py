@@ -72,6 +72,7 @@ def step_world(state: WorldState, actions: dict[int, Action]) -> tuple[WorldStat
     new_dirs, targets = _targets_for_actions(agents, actions)
 
     dead = [False] * len(agents)
+    occupied = {agent.position for agent in agents if agent.alive}
 
     # Wall and trail collisions against the current grid (no new trails yet).
     for idx, agent in enumerate(agents):
@@ -82,6 +83,8 @@ def step_world(state: WorldState, actions: dict[int, Action]) -> tuple[WorldStat
         if grid[ty, tx] == WALL:
             dead[idx] = True
         elif grid[ty, tx] > 0:
+            dead[idx] = True
+        elif (tx, ty) in occupied and (tx, ty) != agent.position:
             dead[idx] = True
 
     # Head-on collisions.
