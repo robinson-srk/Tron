@@ -43,7 +43,15 @@ def add_env_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--height", type=int, default=15, help="grid height")
     parser.add_argument("--num-agents", type=int, default=2, help="number of agents per env")
     parser.add_argument("--max-steps", type=int, default=200, help="max steps per episode")
-    parser.add_argument("--frame-stack", type=int, default=1, help="number of frames to stack")
+    parser.add_argument("--frame-stack", type=int, default=2, help="number of frames to stack")
+    parser.add_argument(
+        "--single-player",
+        type=lambda x: bool(strtobool(x)),
+        default=False,
+        nargs="?",
+        const=True,
+        help="enable single-player mode (forces num-agents=1)",
+    )
     parser.add_argument("--survival-reward", type=float, default=0.01,
                         help="reward added each step if at least one agent is alive")
     parser.add_argument(
@@ -62,6 +70,14 @@ def add_env_override_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--num-agents", type=int, default=None, help="override num agents from checkpoint")
     parser.add_argument("--max-steps", type=int, default=None, help="override max steps from checkpoint")
     parser.add_argument("--frame-stack", type=int, default=None, help="override frame stack from checkpoint")
+    parser.add_argument(
+        "--single-player",
+        type=lambda x: bool(strtobool(x)),
+        default=None,
+        nargs="?",
+        const=True,
+        help="override single-player mode",
+    )
     parser.add_argument("--survival-reward", type=float, default=None,
                         help="override survival reward from checkpoint")
     parser.add_argument(

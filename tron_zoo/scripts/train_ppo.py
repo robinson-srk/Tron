@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     # Algorithm specific arguments
     parser.add_argument("--total-timesteps", type=int, default=2_000_000,
                         help="total timesteps of the experiments")
-    parser.add_argument("--learning-rate", type=float, default=2.5e-4,
+    parser.add_argument("--learning-rate", type=float, default=2e-4,
                         help="the learning rate of the optimizer")
     parser.add_argument("--num-envs", type=int, default=16,
                         help="the number of parallel agent environments")
@@ -45,14 +45,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gae-lambda", type=float, default=0.95,
                         help="the lambda for the general advantage estimation")
     parser.add_argument("--num-minibatches", type=int, default=4, help="the number of mini-batches")
-    parser.add_argument("--update-epochs", type=int, default=4, help="the K epochs to update the policy")
+    parser.add_argument("--update-epochs", type=int, default=3, help="the K epochs to update the policy")
     parser.add_argument("--norm-adv", type=lambda x: bool(strtobool(x)), default=True, nargs="?",
                         const=True, help="toggle advantage normalization")
     parser.add_argument("--clip-coef", type=float, default=0.1,
                         help="the surrogate clipping coefficient")
     parser.add_argument("--clip-vloss", type=lambda x: bool(strtobool(x)), default=True, nargs="?",
                         const=True, help="toggle clipped value loss")
-    parser.add_argument("--ent-coef", type=float, default=0.01, help="coefficient of the entropy")
+    parser.add_argument("--ent-coef", type=float, default=0.03, help="coefficient of the entropy")
     parser.add_argument("--vf-coef", type=float, default=0.5, help="coefficient of the value function")
     parser.add_argument("--max-grad-norm", type=float, default=0.5,
                         help="the maximum norm for the gradient clipping")
@@ -65,6 +65,8 @@ def parse_args() -> argparse.Namespace:
     # fmt: on
 
     args = parser.parse_args()
+    if getattr(args, "single_player", False):
+        args.num_agents = 1
     if args.num_envs % args.num_agents != 0:
         raise ValueError("--num-envs must be divisible by --num-agents.")
     args.batch_size = int(args.num_envs * args.num_steps)

@@ -137,15 +137,25 @@ def step_world(state: WorldState, actions: dict[int, Action]) -> tuple[WorldStat
 
 def is_terminal(state: WorldState) -> bool:
     alive_count = sum(1 for agent in state.agents if agent.alive)
-    if alive_count <= 1:
-        return True
+    if len(state.agents) == 1:
+        if alive_count == 0:
+            return True
+    else:
+        if alive_count <= 1:
+            return True
     if state.step_count >= state.max_steps:
         return True
     return False
 
 
 def terminal_rewards(state: WorldState) -> list[float]:
+    if state.step_count >= state.max_steps:
+        return [0.0 for _ in state.agents]
     alive_indices = [i for i, agent in enumerate(state.agents) if agent.alive]
+    if len(state.agents) == 1:
+        if len(alive_indices) == 1:
+            return [1.0]
+        return [-1.0]
     if len(alive_indices) == 1:
         winner = alive_indices[0]
         return [1.0 if i == winner else -1.0 for i in range(len(state.agents))]

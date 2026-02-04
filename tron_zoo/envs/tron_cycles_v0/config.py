@@ -15,12 +15,15 @@ class TronConfig:
     fps: int = 15
     cell_size: int = 24
     survival_reward: float = 0.0
+    single_player: bool = False
 
     def __post_init__(self) -> None:
         if self.width < 5 or self.height < 5:
             raise ValueError("Grid is too small for Tron.")
-        if self.num_agents < 2:
-            raise ValueError("At least two agents are required.")
+        if not self.single_player and self.num_agents < 2:
+            raise ValueError("At least two agents are required unless single_player is enabled.")
+        if self.single_player and self.num_agents != 1:
+            raise ValueError("single_player requires num_agents=1.")
         if self.max_steps <= 0:
             raise ValueError("max_steps must be positive.")
         if self.render_mode not in (None, "rgb_array", "human"):

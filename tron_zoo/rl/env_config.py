@@ -15,6 +15,7 @@ class EnvConfig:
     frame_stack: int
     ego_centric_obs: bool
     survival_reward: float
+    single_player: bool
     seed: int | None
     render_mode: str | None
     fps: int
@@ -32,6 +33,7 @@ class EnvConfig:
             cell_size=self.cell_size,
             ego_centric_obs=self.ego_centric_obs,
             survival_reward=self.survival_reward,
+            single_player=self.single_player,
         )
 
     def to_payload(self) -> dict[str, object]:
@@ -47,18 +49,24 @@ class EnvConfig:
             "cell_size": self.cell_size,
             "frame_stack": self.frame_stack,
             "survival_reward": self.survival_reward,
+            "single_player": self.single_player,
         }
 
 
 def from_args(args: Any, render_mode: str | None) -> EnvConfig:
+    num_agents = int(args.num_agents)
+    single_player = bool(getattr(args, "single_player", False) or num_agents == 1)
+    if single_player:
+        num_agents = 1
     return EnvConfig(
         width=int(args.width),
         height=int(args.height),
-        num_agents=int(args.num_agents),
+        num_agents=num_agents,
         max_steps=int(args.max_steps),
         frame_stack=int(args.frame_stack),
         ego_centric_obs=bool(args.ego_obs),
         survival_reward=float(args.survival_reward),
+        single_player=single_player,
         seed=None,
         render_mode=render_mode,
         fps=int(TronConfig.fps),
@@ -86,6 +94,15 @@ def from_checkpoint(
         "survival_reward",
         0.0,
     )
+    single_player = _get_flag(
+        getattr(args, "single_player", None),
+        checkpoint_config,
+        checkpoint_args,
+        "single_player",
+        False,
+    )
+    if single_player:
+        num_agents = 1
 
     seed = seed_override if seed_override is not None else checkpoint_config.get("seed", None)
     fps = int(checkpoint_config.get("fps", TronConfig.fps))
@@ -99,6 +116,7 @@ def from_checkpoint(
         frame_stack=frame_stack,
         ego_centric_obs=ego_obs,
         survival_reward=survival_reward,
+        single_player=single_player,
         seed=seed,
         render_mode=render_mode,
         fps=fps,
