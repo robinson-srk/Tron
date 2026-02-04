@@ -11,7 +11,7 @@ class TronConfig:
     max_steps: int = 500
     seed: int | None = None
     render_mode: str | None = None  # None, "rgb_array", "human"
-    ego_centric_obs: bool = False
+    ego_centric_obs: bool = True
     fps: int = 15
     cell_size: int = 24
     survival_reward: float = 0.0

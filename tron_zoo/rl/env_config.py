@@ -64,7 +64,7 @@ def from_args(args: Any, render_mode: str | None) -> EnvConfig:
         num_agents=num_agents,
         max_steps=int(args.max_steps),
         frame_stack=int(args.frame_stack),
-        ego_centric_obs=bool(args.ego_obs),
+        ego_centric_obs=True,
         survival_reward=float(args.survival_reward),
         single_player=single_player,
         seed=None,
@@ -86,7 +86,6 @@ def from_checkpoint(
     num_agents = _get_value(args.num_agents, checkpoint_config, checkpoint_args, "num_agents", 2)
     max_steps = _get_value(args.max_steps, checkpoint_config, checkpoint_args, "max_steps", 200)
     frame_stack = _get_value(args.frame_stack, checkpoint_config, checkpoint_args, "frame_stack", 1)
-    ego_obs = _get_flag(args.ego_obs, checkpoint_config, checkpoint_args, "ego_centric_obs", False)
     survival_reward = _get_float(
         args.survival_reward,
         checkpoint_config,
@@ -114,7 +113,7 @@ def from_checkpoint(
         num_agents=num_agents,
         max_steps=max_steps,
         frame_stack=frame_stack,
-        ego_centric_obs=ego_obs,
+        ego_centric_obs=True,
         survival_reward=survival_reward,
         single_player=single_player,
         seed=seed,

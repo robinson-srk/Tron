@@ -54,14 +54,6 @@ def add_env_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--survival-reward", type=float, default=0.01,
                         help="reward added each step if at least one agent is alive")
-    parser.add_argument(
-        "--ego-obs",
-        type=lambda x: bool(strtobool(x)),
-        default=False,
-        nargs="?",
-        const=True,
-        help="use ego-centric observations and disable agent indicators",
-    )
 
 
 def add_env_override_args(parser: argparse.ArgumentParser) -> None:
@@ -80,11 +72,3 @@ def add_env_override_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--survival-reward", type=float, default=None,
                         help="override survival reward from checkpoint")
-    parser.add_argument(
-        "--ego-obs",
-        type=lambda x: bool(strtobool(x)),
-        default=None,
-        nargs="?",
-        const=True,
-        help="override ego-centric observations",
-    )
