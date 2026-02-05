@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import time
+from collections import deque
 from distutils.util import strtobool
 
 import numpy as np
@@ -24,7 +25,17 @@ from tron_zoo.rl.models import ActorCritic
 from tron_zoo.rl.utils import build_run_name, set_seed
 
 
-def parse_args() -> argparse.Namespace:
+def finalize_args(args: argparse.Namespace) -> argparse.Namespace:
+    if getattr(args, "single_player", False):
+        args.num_agents = 1
+    if args.num_envs % args.num_agents != 0:
+        raise ValueError("--num-envs must be divisible by --num-agents.")
+    args.batch_size = int(args.num_envs * args.num_steps)
+    args.minibatch_size = int(args.batch_size // args.num_minibatches)
+    return args
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # fmt: off
     parser = argparse.ArgumentParser()
     add_experiment_args(parser, os.path.basename(__file__).rstrip(".py"))
@@ -64,18 +75,20 @@ def parse_args() -> argparse.Namespace:
                         help="directory to save checkpoints (defaults to runs/<run_name>/checkpoints)")
     # fmt: on
 
-    args = parser.parse_args()
-    if getattr(args, "single_player", False):
-        args.num_agents = 1
-    if args.num_envs % args.num_agents != 0:
-        raise ValueError("--num-envs must be divisible by --num-agents.")
-    args.batch_size = int(args.num_envs * args.num_steps)
-    args.minibatch_size = int(args.batch_size // args.num_minibatches)
-    return args
+    args = parser.parse_args(argv)
+    return finalize_args(args)
 
 
-def main() -> None:
-    args = parse_args()
+def train(args: argparse.Namespace, trial: object | None = None, report_interval: int | None = None) -> float:
+    args = finalize_args(args)
+    pruned = False
+    optuna = None
+    if trial is not None:
+        try:
+            import optuna  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError("Optuna must be installed to use trial support.") from exc
+
     run_name = build_run_name("tron_cycles_v0", args.exp_name, args.seed)
     checkpoint_dir = args.checkpoint_dir or os.path.join("runs", run_name, "checkpoints")
     if args.save_interval > 0:
@@ -118,141 +131,161 @@ def main() -> None:
     next_done = torch.zeros(args.num_envs).to(device)
     episode_returns = np.zeros(args.num_envs, dtype=np.float32)
     episode_lengths = np.zeros(args.num_envs, dtype=np.int32)
+    recent_lengths: deque[float] = deque(maxlen=100)
     num_updates = args.total_timesteps // args.batch_size
+    report_every = report_interval if report_interval is not None else args.batch_size
+    next_report_step = report_every if report_every and report_every > 0 else None
 
-    for update in range(1, num_updates + 1):
-        if args.anneal_lr:
-            frac = 1.0 - (update - 1.0) / num_updates
-            lrnow = frac * args.learning_rate
-            optimizer.param_groups[0]["lr"] = lrnow
+    try:
+        for update in range(1, num_updates + 1):
+            if args.anneal_lr:
+                frac = 1.0 - (update - 1.0) / num_updates
+                lrnow = frac * args.learning_rate
+                optimizer.param_groups[0]["lr"] = lrnow
 
-        for step in range(args.num_steps):
-            global_step += args.num_envs
-            obs[step] = next_obs
-            dones[step] = next_done
-
-            with torch.no_grad():
-                action, logprob, _, value = agent.get_action_and_value(next_obs)
-                values[step] = value.flatten()
-            actions[step] = action
-            logprobs[step] = logprob
-
-            next_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
-            done = np.logical_or(terminated, truncated)
-            reward = np.asarray(reward, dtype=np.float32)
-            rewards[step] = torch.tensor(reward).to(device).view(-1)
-            next_obs, next_done = torch.Tensor(next_obs).to(device), torch.Tensor(done).to(device)
-
-            episode_returns += reward
-            episode_lengths += 1
-            for idx, is_done in enumerate(done):
-                if is_done:
-                    player_idx = idx % args.num_agents
-                    writer.add_scalar(
-                        f"charts/episodic_return-player{player_idx}", episode_returns[idx], global_step
-                    )
-                    writer.add_scalar(
-                        f"charts/episodic_length-player{player_idx}", episode_lengths[idx], global_step
-                    )
-                    episode_returns[idx] = 0.0
-                    episode_lengths[idx] = 0
-
-        with torch.no_grad():
-            next_value = agent.get_value(next_obs).reshape(1, -1)
-            advantages = torch.zeros_like(rewards).to(device)
-            lastgaelam = 0
-            for t in reversed(range(args.num_steps)):
-                if t == args.num_steps - 1:
-                    nextnonterminal = 1.0 - next_done
-                    nextvalues = next_value
-                else:
-                    nextnonterminal = 1.0 - dones[t + 1]
-                    nextvalues = values[t + 1]
-                delta = rewards[t] + args.gamma * nextvalues * nextnonterminal - values[t]
-                advantages[t] = lastgaelam = delta + args.gamma * args.gae_lambda * nextnonterminal * lastgaelam
-            returns = advantages + values
-
-        b_obs = obs.reshape((-1,) + envs.single_observation_space.shape)
-        b_logprobs = logprobs.reshape(-1)
-        b_actions = actions.reshape((-1,) + envs.single_action_space.shape)
-        b_advantages = advantages.reshape(-1)
-        b_returns = returns.reshape(-1)
-        b_values = values.reshape(-1)
-
-        b_inds = np.arange(args.batch_size)
-        clipfracs: list[float] = []
-        for _ in range(args.update_epochs):
-            np.random.shuffle(b_inds)
-            for start in range(0, args.batch_size, args.minibatch_size):
-                end = start + args.minibatch_size
-                mb_inds = b_inds[start:end]
-
-                _, newlogprob, entropy, newvalue = agent.get_action_and_value(
-                    b_obs[mb_inds], b_actions.long()[mb_inds]
-                )
-                logratio = newlogprob - b_logprobs[mb_inds]
-                ratio = logratio.exp()
+            for step in range(args.num_steps):
+                global_step += args.num_envs
+                obs[step] = next_obs
+                dones[step] = next_done
 
                 with torch.no_grad():
-                    old_approx_kl = (-logratio).mean()
-                    approx_kl = ((ratio - 1) - logratio).mean()
-                    clipfracs += [((ratio - 1.0).abs() > args.clip_coef).float().mean().item()]
+                    action, logprob, _, value = agent.get_action_and_value(next_obs)
+                    values[step] = value.flatten()
+                actions[step] = action
+                logprobs[step] = logprob
 
-                mb_advantages = b_advantages[mb_inds]
-                if args.norm_adv:
-                    mb_advantages = (mb_advantages - mb_advantages.mean()) / (mb_advantages.std() + 1e-8)
+                next_obs, reward, terminated, truncated, info = envs.step(action.cpu().numpy())
+                done = np.logical_or(terminated, truncated)
+                reward = np.asarray(reward, dtype=np.float32)
+                rewards[step] = torch.tensor(reward).to(device).view(-1)
+                next_obs, next_done = torch.Tensor(next_obs).to(device), torch.Tensor(done).to(device)
 
-                pg_loss1 = -mb_advantages * ratio
-                pg_loss2 = -mb_advantages * torch.clamp(ratio, 1 - args.clip_coef, 1 + args.clip_coef)
-                pg_loss = torch.max(pg_loss1, pg_loss2).mean()
+                episode_returns += reward
+                episode_lengths += 1
+                for idx, is_done in enumerate(done):
+                    if is_done:
+                        player_idx = idx % args.num_agents
+                        writer.add_scalar(
+                            f"charts/episodic_return-player{player_idx}", episode_returns[idx], global_step
+                        )
+                        writer.add_scalar(
+                            f"charts/episodic_length-player{player_idx}", episode_lengths[idx], global_step
+                        )
+                        recent_lengths.append(float(episode_lengths[idx]))
+                        episode_returns[idx] = 0.0
+                        episode_lengths[idx] = 0
 
-                newvalue = newvalue.view(-1)
-                if args.clip_vloss:
-                    v_loss_unclipped = (newvalue - b_returns[mb_inds]) ** 2
-                    v_clipped = b_values[mb_inds] + torch.clamp(
-                        newvalue - b_values[mb_inds], -args.clip_coef, args.clip_coef
+            with torch.no_grad():
+                next_value = agent.get_value(next_obs).reshape(1, -1)
+                advantages = torch.zeros_like(rewards).to(device)
+                lastgaelam = 0
+                for t in reversed(range(args.num_steps)):
+                    if t == args.num_steps - 1:
+                        nextnonterminal = 1.0 - next_done
+                        nextvalues = next_value
+                    else:
+                        nextnonterminal = 1.0 - dones[t + 1]
+                        nextvalues = values[t + 1]
+                    delta = rewards[t] + args.gamma * nextvalues * nextnonterminal - values[t]
+                    advantages[t] = lastgaelam = delta + args.gamma * args.gae_lambda * nextnonterminal * lastgaelam
+                returns = advantages + values
+
+            b_obs = obs.reshape((-1,) + envs.single_observation_space.shape)
+            b_logprobs = logprobs.reshape(-1)
+            b_actions = actions.reshape((-1,) + envs.single_action_space.shape)
+            b_advantages = advantages.reshape(-1)
+            b_returns = returns.reshape(-1)
+            b_values = values.reshape(-1)
+
+            b_inds = np.arange(args.batch_size)
+            clipfracs: list[float] = []
+            for _ in range(args.update_epochs):
+                np.random.shuffle(b_inds)
+                for start in range(0, args.batch_size, args.minibatch_size):
+                    end = start + args.minibatch_size
+                    mb_inds = b_inds[start:end]
+
+                    _, newlogprob, entropy, newvalue = agent.get_action_and_value(
+                        b_obs[mb_inds], b_actions.long()[mb_inds]
                     )
-                    v_loss_clipped = (v_clipped - b_returns[mb_inds]) ** 2
-                    v_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
-                else:
-                    v_loss = 0.5 * ((newvalue - b_returns[mb_inds]) ** 2).mean()
+                    logratio = newlogprob - b_logprobs[mb_inds]
+                    ratio = logratio.exp()
 
-                entropy_loss = entropy.mean()
-                loss = pg_loss - args.ent_coef * entropy_loss + v_loss * args.vf_coef
+                    with torch.no_grad():
+                        old_approx_kl = (-logratio).mean()
+                        approx_kl = ((ratio - 1) - logratio).mean()
+                        clipfracs += [((ratio - 1.0).abs() > args.clip_coef).float().mean().item()]
 
-                optimizer.zero_grad()
-                loss.backward()
-                nn.utils.clip_grad_norm_(agent.parameters(), args.max_grad_norm)
-                optimizer.step()
+                    mb_advantages = b_advantages[mb_inds]
+                    if args.norm_adv:
+                        mb_advantages = (mb_advantages - mb_advantages.mean()) / (mb_advantages.std() + 1e-8)
 
-            if args.target_kl is not None and approx_kl > args.target_kl:
-                break
+                    pg_loss1 = -mb_advantages * ratio
+                    pg_loss2 = -mb_advantages * torch.clamp(ratio, 1 - args.clip_coef, 1 + args.clip_coef)
+                    pg_loss = torch.max(pg_loss1, pg_loss2).mean()
 
-        y_pred, y_true = b_values.cpu().numpy(), b_returns.cpu().numpy()
-        var_y = np.var(y_true)
-        explained_var = np.nan if var_y == 0 else 1 - np.var(y_true - y_pred) / var_y
+                    newvalue = newvalue.view(-1)
+                    if args.clip_vloss:
+                        v_loss_unclipped = (newvalue - b_returns[mb_inds]) ** 2
+                        v_clipped = b_values[mb_inds] + torch.clamp(
+                            newvalue - b_values[mb_inds], -args.clip_coef, args.clip_coef
+                        )
+                        v_loss_clipped = (v_clipped - b_returns[mb_inds]) ** 2
+                        v_loss = 0.5 * torch.max(v_loss_unclipped, v_loss_clipped).mean()
+                    else:
+                        v_loss = 0.5 * ((newvalue - b_returns[mb_inds]) ** 2).mean()
 
-        writer.add_scalar("charts/learning_rate", optimizer.param_groups[0]["lr"], global_step)
-        writer.add_scalar("losses/value_loss", v_loss.item(), global_step)
-        writer.add_scalar("losses/policy_loss", pg_loss.item(), global_step)
-        writer.add_scalar("losses/entropy", entropy_loss.item(), global_step)
-        writer.add_scalar("losses/old_approx_kl", old_approx_kl.item(), global_step)
-        writer.add_scalar("losses/approx_kl", approx_kl.item(), global_step)
-        writer.add_scalar("losses/clipfrac", np.mean(clipfracs), global_step)
-        writer.add_scalar("losses/explained_variance", explained_var, global_step)
-        writer.add_scalar("charts/SPS", int(global_step / (time.time() - start_time)), global_step)
+                    entropy_loss = entropy.mean()
+                    loss = pg_loss - args.ent_coef * entropy_loss + v_loss * args.vf_coef
 
-        if args.save_interval > 0 and update % args.save_interval == 0:
-            step_path = os.path.join(checkpoint_dir, f"ckpt_{global_step}.pt")
-            latest_path = os.path.join(checkpoint_dir, "latest.pt")
-            save_checkpoint(step_path, agent, optimizer, args, config_payload, global_step, run_name)
-            save_checkpoint(latest_path, agent, optimizer, args, config_payload, global_step, run_name)
+                    optimizer.zero_grad()
+                    loss.backward()
+                    nn.utils.clip_grad_norm_(agent.parameters(), args.max_grad_norm)
+                    optimizer.step()
 
-    envs.close()
-    if args.save_interval > 0:
-        final_path = os.path.join(checkpoint_dir, "final.pt")
-        save_checkpoint(final_path, agent, optimizer, args, config_payload, global_step, run_name)
-    writer.close()
+                if args.target_kl is not None and approx_kl > args.target_kl:
+                    break
+
+            y_pred, y_true = b_values.cpu().numpy(), b_returns.cpu().numpy()
+            var_y = np.var(y_true)
+            explained_var = np.nan if var_y == 0 else 1 - np.var(y_true - y_pred) / var_y
+
+            writer.add_scalar("charts/learning_rate", optimizer.param_groups[0]["lr"], global_step)
+            writer.add_scalar("losses/value_loss", v_loss.item(), global_step)
+            writer.add_scalar("losses/policy_loss", pg_loss.item(), global_step)
+            writer.add_scalar("losses/entropy", entropy_loss.item(), global_step)
+            writer.add_scalar("losses/old_approx_kl", old_approx_kl.item(), global_step)
+            writer.add_scalar("losses/approx_kl", approx_kl.item(), global_step)
+            writer.add_scalar("losses/clipfrac", np.mean(clipfracs), global_step)
+            writer.add_scalar("losses/explained_variance", explained_var, global_step)
+            writer.add_scalar("charts/SPS", int(global_step / (time.time() - start_time)), global_step)
+
+            if next_report_step is not None and global_step >= next_report_step and recent_lengths and trial is not None:
+                score = float(np.mean(recent_lengths))
+                trial.report(score, global_step)
+                if trial.should_prune():
+                    pruned = True
+                    raise optuna.TrialPruned()
+                next_report_step += report_every
+
+            if args.save_interval > 0 and update % args.save_interval == 0:
+                step_path = os.path.join(checkpoint_dir, f"ckpt_{global_step}.pt")
+                latest_path = os.path.join(checkpoint_dir, "latest.pt")
+                save_checkpoint(step_path, agent, optimizer, args, config_payload, global_step, run_name)
+                save_checkpoint(latest_path, agent, optimizer, args, config_payload, global_step, run_name)
+    finally:
+        envs.close()
+        if args.save_interval > 0 and not pruned:
+            final_path = os.path.join(checkpoint_dir, "final.pt")
+            save_checkpoint(final_path, agent, optimizer, args, config_payload, global_step, run_name)
+        writer.close()
+
+    return float(np.mean(recent_lengths)) if recent_lengths else -1e9
+
+
+def main() -> None:
+    args = parse_args()
+    train(args)
 
 
 if __name__ == "__main__":
