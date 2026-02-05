@@ -158,8 +158,8 @@ def terminal_rewards(state: WorldState) -> list[float]:
     if len(state.agents) == 1:
         if len(alive_indices) == 1:
             return [1.0]
-        return [-1.0]
+        return [0.0]
     if len(alive_indices) == 1:
         winner = alive_indices[0]
-        return [1.0 if i == winner else -1.0 for i in range(len(state.agents))]
-    return [-1.0 for _ in state.agents]
+        return [1.0 if i == winner else 0.0 for i in range(len(state.agents))]
+    return [0.0 for _ in state.agents]

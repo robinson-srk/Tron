@@ -52,7 +52,7 @@ def add_env_args(parser: argparse.ArgumentParser) -> None:
         const=True,
         help="enable single-player mode (forces num-agents=1)",
     )
-    parser.add_argument("--survival-reward", type=float, default=0.01,
+    parser.add_argument("--survival-reward", type=float, default=0.0,
                         help="reward added each step if at least one agent is alive")
 
 
