@@ -12,7 +12,11 @@ from pettingzoo.utils.agent_selector import agent_selector
 
 from tron_zoo.envs.tron_cycles_v0.config import TronConfig
 from tron_zoo.envs.tron_cycles_v0.dynamics import initialize_world, is_terminal, step_world
-from tron_zoo.envs.tron_cycles_v0.observation import state_to_rgb, state_to_rgb_ego
+from tron_zoo.envs.tron_cycles_v0.observation import (
+    state_to_rgb,
+    state_to_rgb_ego,
+    state_to_rgb_ego_view,
+)
 from tron_zoo.envs.tron_cycles_v0.spaces import action_space, observation_space
 from tron_zoo.envs.tron_cycles_v0.types import Action, WorldState
 from tron_zoo.rendering.pygame_renderer import PygameRenderer
@@ -47,7 +51,12 @@ class TronCyclesEnv(AECEnv):
         self._opponent_color = (220, 20, 60)
 
         self._action_spaces = {agent: action_space() for agent in self.possible_agents}
-        obs_space = observation_space(self.config.width, self.config.height)
+        obs_space = observation_space(
+            self.config.width,
+            self.config.height,
+            self.config.local_obs,
+            self.config.local_obs_range,
+        )
         self._observation_spaces = {agent: obs_space for agent in self.possible_agents}
 
     def observation_space(self, agent: str) -> gym.spaces.Space:
@@ -79,6 +88,15 @@ class TronCyclesEnv(AECEnv):
 
     def observe(self, agent: str) -> Any:
         state = self._require_state()
+        if self.config.local_obs:
+            agent_idx = self.possible_agents.index(agent)
+            return state_to_rgb_ego_view(
+                state,
+                agent_idx,
+                self._self_color,
+                self._opponent_color,
+                self.config.local_obs_range,
+            )
         if self.config.ego_centric_obs:
             agent_idx = self.possible_agents.index(agent)
             return state_to_rgb_ego(state, agent_idx, self._self_color, self._opponent_color)

@@ -14,6 +14,8 @@ class EnvConfig:
     max_steps: int
     frame_stack: int
     ego_centric_obs: bool
+    local_obs: bool
+    local_obs_range: int
     survival_reward: float
     single_player: bool
     seed: int | None
@@ -32,6 +34,8 @@ class EnvConfig:
             fps=self.fps,
             cell_size=self.cell_size,
             ego_centric_obs=self.ego_centric_obs,
+            local_obs=self.local_obs,
+            local_obs_range=self.local_obs_range,
             survival_reward=self.survival_reward,
             single_player=self.single_player,
         )
@@ -45,6 +49,8 @@ class EnvConfig:
             "seed": self.seed,
             "render_mode": self.render_mode,
             "ego_centric_obs": self.ego_centric_obs,
+            "local_obs": self.local_obs,
+            "local_obs_range": self.local_obs_range,
             "fps": self.fps,
             "cell_size": self.cell_size,
             "frame_stack": self.frame_stack,
@@ -65,6 +71,8 @@ def from_args(args: Any, render_mode: str | None) -> EnvConfig:
         max_steps=int(args.max_steps),
         frame_stack=int(args.frame_stack),
         ego_centric_obs=True,
+        local_obs=bool(getattr(args, "local_obs", False)),
+        local_obs_range=int(getattr(args, "local_obs_range", 40)),
         survival_reward=float(args.survival_reward),
         single_player=single_player,
         seed=None,
@@ -86,6 +94,20 @@ def from_checkpoint(
     num_agents = _get_value(args.num_agents, checkpoint_config, checkpoint_args, "num_agents", 2)
     max_steps = _get_value(args.max_steps, checkpoint_config, checkpoint_args, "max_steps", 200)
     frame_stack = _get_value(args.frame_stack, checkpoint_config, checkpoint_args, "frame_stack", 1)
+    local_obs = _get_flag(
+        getattr(args, "local_obs", None),
+        checkpoint_config,
+        checkpoint_args,
+        "local_obs",
+        False,
+    )
+    local_obs_range = _get_value(
+        getattr(args, "local_obs_range", None),
+        checkpoint_config,
+        checkpoint_args,
+        "local_obs_range",
+        40,
+    )
     survival_reward = _get_float(
         args.survival_reward,
         checkpoint_config,
@@ -114,6 +136,8 @@ def from_checkpoint(
         max_steps=max_steps,
         frame_stack=frame_stack,
         ego_centric_obs=True,
+        local_obs=local_obs,
+        local_obs_range=local_obs_range,
         survival_reward=survival_reward,
         single_player=single_player,
         seed=seed,

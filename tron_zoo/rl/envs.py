@@ -17,7 +17,7 @@ def build_parallel_env(config: TronConfig, frame_stack: int) -> object:
     parallel_env = aec_to_parallel(aec_env)
     if frame_stack > 1:
         parallel_env = ss.frame_stack_v1(parallel_env, frame_stack)
-    if not config.ego_centric_obs:
+    if not config.ego_centric_obs and not getattr(config, "local_obs", False):
         parallel_env = ss.agent_indicator_v0(parallel_env, type_only=False)
     return parallel_env
 

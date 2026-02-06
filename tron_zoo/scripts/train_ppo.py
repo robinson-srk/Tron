@@ -44,7 +44,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Algorithm specific arguments
     parser.add_argument("--total-timesteps", type=int, default=20_000_000,
                         help="total timesteps of the experiments")
-    parser.add_argument("--learning-rate", type=float, default=1e-3,
+    parser.add_argument("--learning-rate", type=float, default=2e-3,
                         help="the learning rate of the optimizer")
     parser.add_argument("--num-envs", type=int, default=16,
                         help="the number of parallel agent environments")

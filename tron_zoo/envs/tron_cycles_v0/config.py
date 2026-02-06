@@ -12,6 +12,8 @@ class TronConfig:
     seed: int | None = None
     render_mode: str | None = None  # None, "rgb_array", "human"
     ego_centric_obs: bool = True
+    local_obs: bool = False
+    local_obs_range: int = 40
     fps: int = 15
     cell_size: int = 24
     survival_reward: float = 0.0
@@ -28,3 +30,5 @@ class TronConfig:
             raise ValueError("max_steps must be positive.")
         if self.render_mode not in (None, "rgb_array", "human"):
             raise ValueError("render_mode must be None, 'rgb_array', or 'human'.")
+        if self.local_obs_range <= 0:
+            raise ValueError("local_obs_range must be positive.")

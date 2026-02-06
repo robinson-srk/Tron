@@ -14,7 +14,20 @@ def action_space() -> gym.spaces.Discrete:
     return gym.spaces.Discrete(len(Action))
 
 
-def observation_space(width: int, height: int) -> gym.spaces.Box:
+def observation_space(
+    width: int,
+    height: int,
+    local_obs: bool = False,
+    local_obs_range: int = 40,
+) -> gym.spaces.Box:
+    if local_obs:
+        size = int(local_obs_range) * 2 + 1
+        return gym.spaces.Box(
+            low=0,
+            high=255,
+            shape=(size, size, 3),
+            dtype=np.uint8,
+        )
     return gym.spaces.Box(
         low=0,
         high=255,
